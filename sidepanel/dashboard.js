@@ -517,12 +517,18 @@ function renderProfile(profile) {
 
   profileList.querySelectorAll('.icon-btn').forEach((btn) => btn.addEventListener('click', handleProfileAction));
 
-  profileList.querySelectorAll('.edit-input').forEach((input) => {
+  profileList.querySelectorAll('.edit-input, .edit-key-input').forEach((input) => {
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') saveEdit(input);
       if (e.key === 'Escape') cancelEdit(input);
     });
-    input.addEventListener('blur', () => saveEdit(input));
+    input.addEventListener('focusout', (e) => {
+      const entry = input.closest('.profile-entry');
+      // Only save if the focus has moved entirely outside the current profile entry (not just switching between key and value inputs)
+      if (entry && !entry.contains(e.relatedTarget)) {
+        saveEdit(input);
+      }
+    });
   });
 }
 
@@ -536,9 +542,10 @@ function renderDomainFields(domain, obj, prefix = '') {
       html += `
     <div class="profile-entry" data-domain="${escapeHtml(domain)}" data-key="${escapeHtml(fullKey)}">
       <div class="profile-entry-info">
-        <div class="profile-entry-key">${escapeHtml(formatKey(fullKey))}</div>
+        <div class="profile-entry-key">${escapeHtml(formatKey(key))}</div>
+        <input class="edit-key-input input" type="text" value="${escapeHtml(formatKey(key))}" placeholder="Field Label">
         <div class="profile-entry-value">${escapeHtml(String(val))}</div>
-        <input class="edit-input input" type="text" value="${escapeHtml(String(val))}">
+        <input class="edit-input input" type="text" value="${escapeHtml(String(val))}" placeholder="Value">
       </div>
       <div class="profile-entry-actions">
         <button class="icon-btn" title="Edit" data-action="edit">
@@ -570,30 +577,49 @@ function handleProfileAction(e) {
   if (action === 'edit') {
     entry.classList.toggle('editing');
     if (entry.classList.contains('editing')) {
-      const input = entry.querySelector('.edit-input');
-      input.focus();
-      input.select();
+      const valInput = entry.querySelector('.edit-input');
+      valInput.focus();
+      // Don't select, just place cursor
     }
   } else if (action === 'delete') {
     deleteField(domain, key);
   }
 }
 
-async function saveEdit(input) {
-  const entry = input.closest('.profile-entry');
+async function saveEdit(triggerInput) {
+  const entry = triggerInput.closest('.profile-entry');
   if (!entry || !entry.classList.contains('editing')) return;
+  
   const domain = entry.dataset.domain;
-  const key = entry.dataset.key;
-  const val = input.value.trim();
-  if (val) {
-    await chrome.runtime.sendMessage({
-      action: 'SAVE_LEARNED_FIELD',
-      domain: domain,
-      key: key,
-      value: val,
-      oldPath: `${domain}.${key}`
-    });
+  const oldKeyPath = entry.dataset.key; // e.g., "contact.email_primary" or just "email_primary"
+  
+  const valInput = entry.querySelector('.edit-input');
+  const keyInput = entry.querySelector('.edit-key-input');
+  
+  const val = valInput.value.trim();
+  const rawKeyText = keyInput.value.trim();
+  
+  if (!val || !rawKeyText) {
+    cancelEdit(triggerInput);
+    return;
   }
+  
+  // Format visual key back into snake_case "Email Primary" -> "email_primary"
+  const newKeyLeaf = rawKeyText.toLowerCase().replace(/\s+/g, '_');
+  
+  // Reconstruct the full path
+  const pathParts = oldKeyPath.split('.');
+  pathParts[pathParts.length - 1] = newKeyLeaf;
+  const newKeyPath = pathParts.join('.');
+
+  await chrome.runtime.sendMessage({
+    action: 'SAVE_LEARNED_FIELD',
+    domain: domain,
+    key: newKeyPath,
+    value: val,
+    oldPath: `${domain}.${oldKeyPath}`
+  });
+
   entry.classList.remove('editing');
   loadProfile();
 }

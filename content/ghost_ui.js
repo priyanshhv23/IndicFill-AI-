@@ -114,6 +114,53 @@ const GHOST_STYLES = `
   .indicfill-accept-btn:hover .indicfill-tooltip {
     opacity: 1;
   }
+
+  .indicfill-reject-btn {
+    position: absolute;
+    right: 36px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 26px;
+    height: 26px;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    pointer-events: all;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 2147483647;
+
+    /* Glassmorphism Red */
+    background: rgba(244, 67, 54, 0.15);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(244, 67, 54, 0.3);
+    box-shadow: 0 2px 8px rgba(244, 67, 54, 0.15);
+    transition: all 0.2s ease;
+  }
+
+  .indicfill-reject-btn:hover {
+    background: rgba(244, 67, 54, 0.35);
+    box-shadow: 0 4px 16px rgba(244, 67, 54, 0.3);
+    transform: translateY(-50%) scale(1.1);
+  }
+
+  .indicfill-reject-btn svg {
+    width: 14px;
+    height: 14px;
+    stroke: rgba(198, 40, 40, 0.8);
+    stroke-width: 2.5;
+    fill: none;
+  }
+
+  .indicfill-reject-btn:hover svg {
+    stroke: rgba(183, 28, 28, 1);
+  }
+
+  .indicfill-reject-btn:hover .indicfill-tooltip {
+    opacity: 1;
+  }
 `;
 
 // ============================================================
@@ -173,7 +220,6 @@ function showGhostText(field, suggestionValue, confidence) {
   ghostText.textContent = suggestionValue;
   ghostWrapper.appendChild(ghostText);
 
-  // Accept button (Tick)
   const acceptBtn = document.createElement('button');
   acceptBtn.className = 'indicfill-accept-btn';
   acceptBtn.innerHTML = `
@@ -188,6 +234,23 @@ function showGhostText(field, suggestionValue, confidence) {
     acceptSuggestion(field, suggestionValue);
   });
   ghostWrapper.appendChild(acceptBtn);
+
+  // Reject button (Cross)
+  const rejectBtn = document.createElement('button');
+  rejectBtn.className = 'indicfill-reject-btn';
+  rejectBtn.innerHTML = `
+    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+      <line x1="18" y1="6" x2="6" y2="18"></line>
+      <line x1="6" y1="6" x2="18" y2="18"></line>
+    </svg>
+    <span class="indicfill-tooltip">Dismiss (ignore field)</span>
+  `;
+  rejectBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    rejectSuggestion(field);
+  });
+  ghostWrapper.appendChild(rejectBtn);
 
   shadow.appendChild(ghostWrapper);
 
@@ -219,6 +282,15 @@ function acceptSuggestion(field, value) {
   field.dispatchEvent(new Event('blur', { bubbles: true }));
 
   // Remove the Ghost UI
+  removeGhostText(field);
+}
+
+/**
+ * Rejects a suggestion: marks field as ignored and removes the ghost UI.
+ * @param {Element} field
+ */
+function rejectSuggestion(field) {
+  field.dataset.indicfillIgnored = 'true';
   removeGhostText(field);
 }
 

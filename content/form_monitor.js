@@ -57,16 +57,86 @@ function initFormMonitor() {
  */
 function scanAndTrack(root) {
   if (isFormElement(root)) {
-    allFields.add(root);
+    addFieldTrack(root);
   }
 
   const fields = root.querySelectorAll
-    ? root.querySelectorAll('input, select, textarea')
+    ? root.querySelectorAll('input, select, textarea, [role="combobox"]')
     : [];
 
   for (const field of fields) {
-    allFields.add(field);
+    addFieldTrack(field);
   }
+}
+
+/**
+ * Tracks a field and attaches the passive auto-suggest focus listener.
+ */
+function addFieldTrack(field) {
+  if (allFields.has(field)) return;
+  allFields.add(field);
+
+  // Bind passive auto-suggest trigger
+  field.addEventListener('focus', handleFieldFocus);
+}
+
+/**
+ * Handles focus events on empty fields to proactively suggest data.
+ */
+function handleFieldFocus(e) {
+  const field = e.target;
+  
+  if (shouldSkipField(field)) return;
+  if (field.dataset.indicfillIgnored === 'true') return;
+  if (field.dataset.indicfillSuggestion) return; // Ghost UI already showing
+  
+  // Check if it's actually empty
+  const tag = field.tagName.toLowerCase();
+  const role = (field.getAttribute('role') || '').toLowerCase();
+  
+  let value = '';
+  if (tag === 'select') {
+    value = field.options[field.selectedIndex]?.textContent || field.value || '';
+    // If the default option says 'Select', 'Choose', etc., treat as empty
+    const valLower = value.toLowerCase().trim();
+    if (['', 'select', 'choose', 'none', '--select--'].some(kw => valLower.includes(kw))) {
+      value = ''; 
+    }
+  } else if (role === 'combobox') {
+    value = field.value || field.textContent || '';
+  } else {
+    value = (field.value || '').trim();
+  }
+
+  if (value) return; // Field is not empty, don't trigger passive suggest
+
+  const context = extractFieldContext(field);
+  
+  chrome.runtime.sendMessage({
+    action: 'MATCH_FIELD',
+    fieldContext: {
+      htmlSnippet: context.htmlSnippet,
+      fieldType: context.fieldType,
+      fieldName: context.fieldName,
+      fieldId: context.fieldId,
+      placeholder: context.placeholder,
+      options: context.options,
+      selector: getFieldSelector(field),
+    }
+  }, (response) => {
+    // Suppress port closed errors if background worker is busy/restarting
+    if (chrome.runtime.lastError) {
+      console.warn('[IndicFill] Passive match msg error:', chrome.runtime.lastError.message);
+      return;
+    }
+    
+    // Ghost inject
+    if (response && response.success && response.match && response.match.matched_value && response.match.confidence >= 0.4) {
+      if (window.__indicfill_showGhost) {
+        window.__indicfill_showGhost(field, response.match.matched_value, response.match.confidence);
+      }
+    }
+  });
 }
 
 /**
@@ -77,7 +147,8 @@ function scanAndTrack(root) {
 function isFormElement(el) {
   if (!el || !el.tagName) return false;
   const tag = el.tagName.toLowerCase();
-  return tag === 'input' || tag === 'select' || tag === 'textarea';
+  const role = (el.getAttribute('role') || '').toLowerCase();
+  return tag === 'input' || tag === 'select' || tag === 'textarea' || role === 'combobox';
 }
 
 /**
