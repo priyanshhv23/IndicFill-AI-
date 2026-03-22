@@ -254,6 +254,20 @@ body {
   min-width: 0;
 }
 
+.learn-item-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.learn-item-domain {
+  font-size: 10px;
+  font-weight: 500;
+  color: #888;
+  padding: 2px 0;
+}
+
 .learn-item-action {
   font-size: 10px;
   font-weight: 600;
@@ -261,7 +275,6 @@ body {
   letter-spacing: 0.5px;
   padding: 2px 6px;
   border-radius: 4px;
-  margin-bottom: 2px;
   display: inline-block;
 }
 
@@ -272,6 +285,7 @@ body {
 .learn-item-label {
   font-weight: 500;
   color: #333;
+  display: block;
 }
 
 .learn-item-value {
@@ -280,6 +294,38 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 200px;
+  display: block;
+  margin-top: 2px;
+}
+
+.learn-item-diff {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  margin-top: 4px;
+}
+
+.diff-old {
+  color: #d32f2f;
+  text-decoration: line-through;
+  max-width: 80px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.diff-arrow {
+  color: #999;
+}
+
+.diff-new {
+  color: #2e7d32;
+  font-weight: 600;
+  max-width: 100px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .learn-item-actions {
@@ -467,8 +513,29 @@ body {
 
 .add-field-actions { display: flex; gap: 8px; justify-content: flex-end; }
 
-/* ---- Profile List ---- */
-.profile-list { display: flex; flex-direction: column; gap: 6px; }
+/* ---- Profile List & Domains ---- */
+.profile-list { display: flex; flex-direction: column; gap: 8px; }
+
+.profile-domain-group {
+  margin-bottom: 12px;
+}
+
+.domain-header {
+  font-size: 13px;
+  font-weight: 600;
+  color: #667eea;
+  margin-bottom: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(102, 126, 234, 0.2);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.domain-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 
 .profile-entry {
   display: flex;

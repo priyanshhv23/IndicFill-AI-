@@ -24,6 +24,8 @@ import {
   updateUserProfile,
   deleteProfileField,
   clearUserProfile,
+  updateProfileByPath,
+  deleteProfileByPath,
   getSettings,
   saveSettings,
   isExcludedInputType,
@@ -33,6 +35,7 @@ import {
 import {
   matchFieldToProfile,
   categorizeNewData,
+  PROFILE_DOMAINS,
 } from '../logic/gemini_api.js';
 
 // ============================================================
@@ -87,6 +90,14 @@ async function handleMessage(message, sender) {
       return handleSaveFullProfile(message);
     case 'CLEAR_PROFILE':
       return handleClearProfile();
+
+    // ---- Domain-Aware Profile Operations ----
+    case 'SAVE_LEARNED_FIELD':
+      return handleSaveLearnedField(message);
+    case 'DELETE_PROFILE_BY_PATH':
+      return handleDeleteProfileByPath(message);
+    case 'GET_PROFILE_DOMAINS':
+      return { success: true, domains: PROFILE_DOMAINS };
 
     // ---- Settings ----
     case 'GET_SETTINGS':
@@ -172,6 +183,37 @@ async function handleSaveFullProfile({ profile }) {
 async function handleClearProfile() {
   await clearUserProfile();
   return { success: true };
+}
+
+// ============================================================
+// Domain-Aware Profile Handlers
+// ============================================================
+
+/**
+ * Saves a single learned field into the hierarchical profile.
+ * Called by the dashboard after user approves a learn result.
+ */
+async function handleSaveLearnedField({ domain, key, value, oldPath }) {
+  if (!domain || !key || value === undefined) {
+    return { success: false, error: 'Domain, key, and value are required.' };
+  }
+
+  // If this is an UPDATE, delete the old key first
+  if (oldPath) {
+    await deleteProfileByPath(oldPath);
+  }
+
+  const profile = await updateProfileByPath(domain, key, value);
+  return { success: true, profile };
+}
+
+/**
+ * Deletes a profile field by its full dot-path.
+ */
+async function handleDeleteProfileByPath({ path }) {
+  if (!path) return { success: false, error: 'Path is required.' };
+  const profile = await deleteProfileByPath(path);
+  return { success: true, profile };
 }
 
 // ============================================================

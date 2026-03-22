@@ -254,6 +254,121 @@ async function clearUserProfile() {
 }
 
 // ============================================================
+// Nested Path Helpers (for hierarchical profile)
+// ============================================================
+
+/**
+ * Gets a value from a nested object using a dot-path string.
+ * e.g., getNestedValue(obj, "contact.email_primary") => obj.contact.email_primary
+ * @param {Object} obj - The object to traverse.
+ * @param {string} path - Dot-separated path string.
+ * @returns {*} The value at the path, or undefined.
+ */
+function getNestedValue(obj, path) {
+  if (!obj || !path) return undefined;
+  const keys = path.split('.');
+  let current = obj;
+  for (const key of keys) {
+    if (current == null || typeof current !== 'object') return undefined;
+    current = current[key];
+  }
+  return current;
+}
+
+/**
+ * Sets a value in a nested object using a dot-path string.
+ * Creates intermediate objects if they don't exist.
+ * e.g., setNestedValue(obj, "contact.email_primary", "x@y.com")
+ * @param {Object} obj - The object to modify (mutated in place).
+ * @param {string} path - Dot-separated path string.
+ * @param {*} value - The value to set.
+ */
+function setNestedValue(obj, path, value) {
+  if (!obj || !path) return;
+  const keys = path.split('.');
+  let current = obj;
+  for (let i = 0; i < keys.length - 1; i++) {
+    const key = keys[i];
+    if (current[key] == null || typeof current[key] !== 'object') {
+      current[key] = {};
+    }
+    current = current[key];
+  }
+  current[keys[keys.length - 1]] = value;
+}
+
+/**
+ * Deletes a value from a nested object using a dot-path string.
+ * Cleans up empty parent objects after deletion.
+ * e.g., deleteNestedValue(obj, "contact.email_work")
+ * @param {Object} obj - The object to modify (mutated in place).
+ * @param {string} path - Dot-separated path string.
+ */
+function deleteNestedValue(obj, path) {
+  if (!obj || !path) return;
+  const keys = path.split('.');
+
+  if (keys.length === 1) {
+    delete obj[keys[0]];
+    return;
+  }
+
+  // Walk to the parent of the target
+  const parents = [];
+  let current = obj;
+  for (let i = 0; i < keys.length - 1; i++) {
+    if (current == null || typeof current !== 'object') return;
+    parents.push({ obj: current, key: keys[i] });
+    current = current[keys[i]];
+  }
+
+  if (current != null && typeof current === 'object') {
+    delete current[keys[keys.length - 1]];
+  }
+
+  // Clean up empty parent objects (bottom-up)
+  for (let i = parents.length - 1; i >= 0; i--) {
+    const parent = parents[i];
+    const child = parent.obj[parent.key];
+    if (child && typeof child === 'object' && Object.keys(child).length === 0) {
+      delete parent.obj[parent.key];
+    } else {
+      break; // Stop if parent is not empty
+    }
+  }
+}
+
+/**
+ * Updates a specific field in the user profile using a domain + key path.
+ * e.g., updateProfileByPath("contact", "email_primary", "x@y.com")
+ * This writes to: profile.contact.email_primary = "x@y.com"
+ * @param {string} domain - The top-level domain (identity, contact, etc.).
+ * @param {string} key - The key within the domain (may include dots for sub-objects).
+ * @param {*} value - The value to set.
+ * @returns {Promise<Object>} The updated profile.
+ */
+async function updateProfileByPath(domain, key, value) {
+  const profile = await getUserProfile();
+  const fullPath = `${domain}.${key}`;
+  setNestedValue(profile, fullPath, value);
+  await saveUserProfile(profile);
+  return profile;
+}
+
+/**
+ * Deletes a specific field from the profile using a full dot-path.
+ * e.g., deleteProfileByPath("contact.email_work")
+ * @param {string} fullPath - The full dot-path to delete.
+ * @returns {Promise<Object>} The updated profile.
+ */
+async function deleteProfileByPath(fullPath) {
+  const profile = await getUserProfile();
+  deleteNestedValue(profile, fullPath);
+  await saveUserProfile(profile);
+  return profile;
+}
+
+// ============================================================
 // Settings Management
 // ============================================================
 
@@ -334,6 +449,11 @@ export {
   updateUserProfile,
   deleteProfileField,
   clearUserProfile,
+  getNestedValue,
+  setNestedValue,
+  deleteNestedValue,
+  updateProfileByPath,
+  deleteProfileByPath,
   getSettings,
   saveSettings,
   isExcludedInputType,

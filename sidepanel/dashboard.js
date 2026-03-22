@@ -50,6 +50,7 @@ const btnResetVault = document.getElementById('btnResetVault');
 const profileList = document.getElementById('profileList');
 const btnAddField = document.getElementById('btnAddField');
 const addFieldForm = document.getElementById('addFieldForm');
+const newFieldDomain = document.getElementById('newFieldDomain');
 const newFieldKey = document.getElementById('newFieldKey');
 const newFieldValue = document.getElementById('newFieldValue');
 const btnSaveNewField = document.getElementById('btnSaveNewField');
@@ -188,12 +189,25 @@ function showLearnResults(results) {
   pendingLearnResults = results;
   learnResults.classList.remove('hidden');
 
-  learnResultsList.innerHTML = results.map((r, i) => `
+  learnResultsList.innerHTML = results.map((r, i) => {
+    const domainLabel = r.domain ? r.domain.charAt(0).toUpperCase() + r.domain.slice(1) : 'Unknown';
+    const isUpdate = r.action === 'UPDATE' && r.old_value;
+
+    return `
     <div class="learn-item" data-index="${i}">
       <div class="learn-item-info">
-        <span class="learn-item-action ${r.action.toLowerCase()}">${r.action}</span>
+        <div class="learn-item-header">
+          <span class="learn-item-action ${r.action.toLowerCase()}">${r.action}</span>
+          <span class="learn-item-domain">${escapeHtml(domainLabel)}</span>
+        </div>
         <span class="learn-item-label">${escapeHtml(r.display_label || r.category_key)}</span>
-        <span class="learn-item-value">"${escapeHtml(r.value)}"</span>
+        ${isUpdate ? `
+        <div class="learn-item-diff">
+          <span class="diff-old" title="Current value">${escapeHtml(String(r.old_value))}</span>
+          <span class="diff-arrow">→</span>
+          <span class="diff-new" title="New value">${escapeHtml(r.value)}</span>
+        </div>` : `
+        <span class="learn-item-value">"${escapeHtml(r.value)}"</span>`}
       </div>
       <div class="learn-item-actions">
         <button class="icon-btn accept" title="Accept" data-action="accept-learn" data-index="${i}">
@@ -203,8 +217,8 @@ function showLearnResults(results) {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
-    </div>
-  `).join('');
+    </div>`;
+  }).join('');
 
   // Attach listeners
   learnResultsList.querySelectorAll('.icon-btn').forEach((btn) => {
@@ -249,16 +263,14 @@ btnAcceptAllLearned.addEventListener('click', async () => {
 
 async function saveSingleLearnResult(result) {
   try {
-    if (result.action === 'UPDATE' && result.replaces_key) {
-      await chrome.runtime.sendMessage({
-        action: 'DELETE_PROFILE_FIELD',
-        fieldKey: result.replaces_key,
-      });
-    }
-
+    // Use the new domain-aware save
+    const oldPath = result.action === 'UPDATE' && result.old_key ? result.old_key : null;
     await chrome.runtime.sendMessage({
-      action: 'UPDATE_PROFILE',
-      updates: { [result.category_key]: result.value },
+      action: 'SAVE_LEARNED_FIELD',
+      domain: result.domain || 'custom',
+      key: result.category_key,
+      value: result.value,
+      oldPath: oldPath,
     });
   } catch (error) {
     console.error('[IndicFill] Error saving learn result:', error);
@@ -462,10 +474,9 @@ async function loadProfile() {
 }
 
 function renderProfile(profile) {
-  const keys = Object.keys(profile);
+  const domains = Object.keys(profile);
 
-  if (keys.length === 0) {
-    profileList.innerHTML = `
+  const emptyHtml = `
       <div class="empty-state">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="empty-icon">
           <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
@@ -476,15 +487,58 @@ function renderProfile(profile) {
         <p>No profile data yet.</p>
         <p class="empty-hint">Use "Learn Now" on a filled form, or add fields manually!</p>
       </div>`;
+
+  if (domains.length === 0) {
+    profileList.innerHTML = emptyHtml;
     return;
   }
 
-  profileList.innerHTML = keys.map((key) => `
-    <div class="profile-entry" data-key="${escapeHtml(key)}">
+  let html = '';
+  for (const domain of domains) {
+    const domainData = profile[domain];
+    if (!domainData || typeof domainData !== 'object' || Object.keys(domainData).length === 0) continue;
+    
+    html += `
+      <div class="profile-domain-group">
+        <h3 class="domain-header">${escapeHtml(capitalize(domain))}</h3>
+        <div class="domain-fields">
+          ${renderDomainFields(domain, domainData)}
+        </div>
+      </div>
+    `;
+  }
+
+  if (!html) {
+    profileList.innerHTML = emptyHtml;
+    return;
+  }
+
+  profileList.innerHTML = html;
+
+  profileList.querySelectorAll('.icon-btn').forEach((btn) => btn.addEventListener('click', handleProfileAction));
+
+  profileList.querySelectorAll('.edit-input').forEach((input) => {
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') saveEdit(input);
+      if (e.key === 'Escape') cancelEdit(input);
+    });
+    input.addEventListener('blur', () => saveEdit(input));
+  });
+}
+
+function renderDomainFields(domain, obj, prefix = '') {
+  let html = '';
+  for (const [key, val] of Object.entries(obj)) {
+    const fullKey = prefix ? `${prefix}.${key}` : key;
+    if (val && typeof val === 'object' && !Array.isArray(val)) {
+      html += renderDomainFields(domain, val, fullKey);
+    } else {
+      html += `
+    <div class="profile-entry" data-domain="${escapeHtml(domain)}" data-key="${escapeHtml(fullKey)}">
       <div class="profile-entry-info">
-        <div class="profile-entry-key">${escapeHtml(formatKey(key))}</div>
-        <div class="profile-entry-value">${escapeHtml(String(profile[key]))}</div>
-        <input class="edit-input input" type="text" value="${escapeHtml(String(profile[key]))}">
+        <div class="profile-entry-key">${escapeHtml(formatKey(fullKey))}</div>
+        <div class="profile-entry-value">${escapeHtml(String(val))}</div>
+        <input class="edit-input input" type="text" value="${escapeHtml(String(val))}">
       </div>
       <div class="profile-entry-actions">
         <button class="icon-btn" title="Edit" data-action="edit">
@@ -500,23 +554,17 @@ function renderProfile(profile) {
           </svg>
         </button>
       </div>
-    </div>`).join('');
-
-  profileList.querySelectorAll('.icon-btn').forEach((btn) => btn.addEventListener('click', handleProfileAction));
-
-  profileList.querySelectorAll('.edit-input').forEach((input) => {
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') saveEdit(input);
-      if (e.key === 'Escape') cancelEdit(input);
-    });
-    input.addEventListener('blur', () => saveEdit(input));
-  });
+    </div>`;
+    }
+  }
+  return html;
 }
 
 function handleProfileAction(e) {
   const btn = e.currentTarget;
   const action = btn.dataset.action;
   const entry = btn.closest('.profile-entry');
+  const domain = entry.dataset.domain;
   const key = entry.dataset.key;
 
   if (action === 'edit') {
@@ -527,17 +575,24 @@ function handleProfileAction(e) {
       input.select();
     }
   } else if (action === 'delete') {
-    deleteField(key);
+    deleteField(domain, key);
   }
 }
 
 async function saveEdit(input) {
   const entry = input.closest('.profile-entry');
   if (!entry || !entry.classList.contains('editing')) return;
+  const domain = entry.dataset.domain;
   const key = entry.dataset.key;
   const val = input.value.trim();
   if (val) {
-    await chrome.runtime.sendMessage({ action: 'UPDATE_PROFILE', updates: { [key]: val } });
+    await chrome.runtime.sendMessage({
+      action: 'SAVE_LEARNED_FIELD',
+      domain: domain,
+      key: key,
+      value: val,
+      oldPath: `${domain}.${key}`
+    });
   }
   entry.classList.remove('editing');
   loadProfile();
@@ -548,9 +603,12 @@ function cancelEdit(input) {
   if (entry) { entry.classList.remove('editing'); loadProfile(); }
 }
 
-async function deleteField(key) {
+async function deleteField(domain, key) {
   if (!confirm(`Delete "${formatKey(key)}"?`)) return;
-  await chrome.runtime.sendMessage({ action: 'DELETE_PROFILE_FIELD', fieldKey: key });
+  await chrome.runtime.sendMessage({
+    action: 'DELETE_PROFILE_BY_PATH',
+    path: `${domain}.${key}`
+  });
   loadProfile();
 }
 
@@ -567,11 +625,18 @@ btnCancelNewField.addEventListener('click', () => {
 });
 
 btnSaveNewField.addEventListener('click', async () => {
+  const domain = newFieldDomain ? newFieldDomain.value : 'custom';
   const key = newFieldKey.value.trim().toLowerCase().replace(/\s+/g, '_');
   const value = newFieldValue.value.trim();
   if (!key || !value) { alert('Both field name and value are required.'); return; }
 
-  await chrome.runtime.sendMessage({ action: 'UPDATE_PROFILE', updates: { [key]: value } });
+  await chrome.runtime.sendMessage({
+    action: 'SAVE_LEARNED_FIELD',
+    domain: domain,
+    key: key,
+    value: value,
+    oldPath: null
+  });
   newFieldKey.value = '';
   newFieldValue.value = '';
   addFieldForm.classList.add('hidden');

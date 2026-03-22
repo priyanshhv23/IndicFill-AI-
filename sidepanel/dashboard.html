@@ -96,7 +96,17 @@
       </div>
 
       <div class="add-field-form hidden" id="addFieldForm">
-        <input type="text" placeholder="Field name (e.g., father_name)" id="newFieldKey" class="input">
+        <select id="newFieldDomain" class="input" style="margin-bottom: 8px;">
+          <option value="identity">Identity</option>
+          <option value="contact">Contact</option>
+          <option value="address">Address</option>
+          <option value="documents">Documents</option>
+          <option value="education">Education</option>
+          <option value="employment">Employment</option>
+          <option value="financial">Financial</option>
+          <option value="custom" selected>Custom</option>
+        </select>
+        <input type="text" placeholder="Field name (e.g., father_name)" id="newFieldKey" class="input" style="margin-bottom: 8px;">
         <input type="text" placeholder="Value (e.g., Rajesh Kumar)" id="newFieldValue" class="input">
         <div class="add-field-actions">
           <button class="btn btn-sm btn-primary" id="btnSaveNewField">Save</button>

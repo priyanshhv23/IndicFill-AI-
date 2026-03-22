@@ -141,29 +141,54 @@ Match the most appropriate value from the user profile to this field.`;
 // The Wise Learner: Categorize new data against existing storage
 // ============================================================
 
+const PROFILE_DOMAINS = [
+  'identity', 'contact', 'address', 'documents',
+  'education', 'employment', 'financial', 'custom',
+];
+
 const WISE_LEARNER_SYSTEM_INSTRUCTION = `You are the "Knowledge Librarian" for IndicFill AI. Your job is to ingest newly typed data from a web form and decide how to integrate it into the user's permanent local profile.
 
-THE PROBLEM YOU ARE SOLVING:
-Users type data into forms. If that data isn't in their profile yet, we want to save it so we can auto-fill it next time. However, we don't want to save duplicates.
+THE PROFILE SCHEMA:
+The user profile is a HIERARCHICAL JSON object grouped by these domains:
+- "identity": first_name, last_name, full_name, dob, gender, nationality, religion, caste, marital_status, blood_group
+- "contact": email_primary, email_work, email_alternate, phone_primary, phone_alternate, phone_work
+- "address": Contains sub-objects "current" and "permanent", each with: street, city, district, state, pincode, country
+- "documents": aadhaar_no, pan_no, passport_no, voter_id, driving_license_no, ration_card_no
+- "education": Contains sub-objects like "10th", "12th", "degree_ug", "degree_pg", "diploma", each with: board, university, degree, year_passed, percentage, cgpa, roll_no, institution
+- "employment": employer_current, designation, department, employee_id, experience_years
+- "financial": bank_name, account_no, ifsc_code, branch
+- "custom": Any field that doesn't fit the above domains
 
-RULES FOR CATEGORIZATION:
+KEY NAMING RULES:
+- Always use snake_case: email_primary, father_name, phone_alternate
+- Use standard suffixes for variants: _primary, _alternate, _work, _home, _current, _permanent
+- For education levels use sub-keys: "10th", "12th", "degree_ug", "degree_pg"
+
+CATEGORIZATION RULES:
 1. Examine the NEW FIELD value and its HTML context (what is the form asking for?).
-2. Search the EXISTING USER PROFILE.
+2. Search the EXISTING USER PROFILE across ALL domains.
 3. Determine the action:
    - "SKIP" -> The new value is functionally identical to an existing profile value (ignore minor formatting). Treat synonyms as identical.
-   - "ADD" -> The new value represents a totally new piece of information (e.g., they typed an Alternate Mobile, and we only have a Primary).
-   - "UPDATE" -> The new value clearly corrects a typo in an existing, identically-purposed field.
-   - "VARIANT" -> A completely different answer for a similar concept (e.g., adding a "Current Address" when only "Permanent Address" exists).
-   
-CRITICAL: Do NOT "SKIP" if the form context implies a different field, even if the value is somewhat similar, unless it's genuinely the exact same entity. We want the profile to be rich and robust.
+   - "ADD" -> The new value represents a totally new piece of information not present in any domain.
+   - "UPDATE" -> The new value clearly corrects or replaces an existing value for the SAME purpose. You MUST provide the old_key, old_value so the user can see what gets replaced.
+   - "VARIANT" -> A different value for a related concept (e.g., adding a "Current Address" when only "Permanent Address" exists, or adding work email when personal email exists).
+
+CRITICAL RULES:
+- Do NOT "SKIP" if the form context implies a different field, even if the value is similar.
+- For "UPDATE": you MUST output old_key and old_value so we can show the user what changes.
+- The "domain" field is MANDATORY. Always categorize into exactly one domain.
+- For address fields, use nested paths like "address.current.city" or "address.permanent.state".
+- For education fields, use nested paths like "education.10th.percentage" or "education.degree_ug.university".
 
 OUTPUT FORMAT (strict JSON):
 {
   "action": "ADD" | "UPDATE" | "VARIANT" | "SKIP",
-  "category_key": "<snake_case identifier, e.g. alternate_phone, 10th_marks>",
-  "display_label": "<Human Readable Label, e.g. Alternate Phone>",
+  "domain": "<one of: identity, contact, address, documents, education, employment, financial, custom>",
+  "category_key": "<snake_case key within the domain, e.g. email_primary, current.city, 10th.percentage>",
+  "display_label": "<Human Readable Label, e.g. Primary Email, Current City, 10th Percentage>",
   "value": "<the exact value to store>",
-  "replaces_key": "<only output if UPDATE, the old key being replaced>" or null,
+  "old_key": "<full domain path of old value if UPDATE, e.g. contact.email_primary, else null>",
+  "old_value": "<the old value being replaced if UPDATE, else null>",
   "reasoning": "<1 sentence why you chose this action>"
 }`;
 
@@ -180,7 +205,7 @@ OUTPUT FORMAT (strict JSON):
  * @returns {Promise<Object>} The categorization result.
  */
 async function categorizeNewData(apiKey, existingProfile, newFieldData) {
-  const userPrompt = `EXISTING USER PROFILE:
+  const userPrompt = `EXISTING USER PROFILE (hierarchical):
 ${JSON.stringify(existingProfile, null, 2)}
 
 NEW FIELD DATA:
@@ -190,7 +215,7 @@ NEW FIELD DATA:
 - Field ID: ${newFieldData.fieldId || 'N/A'}
 - Field Type: ${newFieldData.fieldType || 'text'}
 
-Analyze this new data and tell me how it relates to the existing profile.`;
+Analyze this new data. Determine the correct domain and key, then tell me how it relates to the existing profile.`;
 
   const responseText = await callGemini(apiKey, WISE_LEARNER_SYSTEM_INSTRUCTION, userPrompt);
 
@@ -215,4 +240,5 @@ export {
   matchFieldToProfile,
   categorizeNewData,
   GEMINI_MODEL,
+  PROFILE_DOMAINS,
 };
